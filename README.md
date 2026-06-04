@@ -15,6 +15,15 @@ SRE-Nidaan is a 3-service system (`Face + Body + Brain`) that combines:
 - strict human approval gating before interventions
 - analyst feedback capture for continuous improvement
 
+## At A Glance
+
+| Layer | Visitor signal |
+|---|---|
+| Face | Next.js operator UI for incident entry, causal graph review, and safety-gated remediation. |
+| Body | FastAPI orchestration layer for telemetry lookup, evidence retrieval, tool routing, and persistence. |
+| Brain | vLLM-backed Llama inference path with LoRA adapter preparation and structured response constraints. |
+| Proof points | Live deployment links, narrated demo, generated architecture diagram, evaluation charts, and reproducible run commands. |
+
 ---
 
 ## Live Product
