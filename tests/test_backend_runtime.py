@@ -12,6 +12,67 @@ except ImportError:  # pragma: no cover - dependency optional in local lightweig
     backend_main = None
 
 
+@unittest.skipUnless(backend_main is not None, "backend runtime dependencies not installed")
+class BackendHelperTests(unittest.TestCase):
+    def test_sanitize_json_candidate_normalizes_fenced_dag_edges(self) -> None:
+        raw = """```json
+{
+  "root_cause": "auth_service retry storm",
+  "intervention_simulation": "Scaling auth can increase database pressure.",
+  "recommended_action": "Throttle retries and require manual review.",
+  "dag_nodes": [{"name": "Auth Service"}, {"id": "database", "label": "Database"}],
+  "dag_edges": [{"from": "auth_service", "to": "database"}]
+}
+```"""
+
+        sanitized = backend_main._sanitize_json_candidate(raw)
+        payload = backend_main.json.loads(sanitized)
+
+        self.assertEqual(payload["dag_nodes"][0]["id"], "auth_service")
+        self.assertEqual(payload["dag_edges"][0]["source"], "auth_service")
+        self.assertEqual(payload["dag_edges"][0]["target"], "database")
+        self.assertNotIn("from", payload["dag_edges"][0])
+        self.assertNotIn("to", payload["dag_edges"][0])
+
+    def test_coerce_telemetry_payload_filters_invalid_services(self) -> None:
+        telemetry = backend_main._coerce_telemetry_payload(
+            {
+                "telemetry": {
+                    "auth_service": {"cpu": "96%"},
+                    123: {"ignored": True},
+                    "database": "not-a-metric-map",
+                }
+            }
+        )
+
+        self.assertEqual(telemetry, {"auth_service": {"cpu": "96%"}})
+
+    def test_coerce_telemetry_payload_rejects_empty_valid_service_map(self) -> None:
+        with self.assertRaisesRegex(ValueError, "no valid services"):
+            backend_main._coerce_telemetry_payload({"telemetry": {"database": "bad"}})
+
+    def test_candidate_count_clamps_requested_values(self) -> None:
+        self.assertEqual(backend_main._candidate_count(None), backend_main.DEFAULT_CANDIDATE_COUNT)
+        self.assertEqual(backend_main._candidate_count(0), 1)
+        self.assertEqual(backend_main._candidate_count(99), 8)
+
+    def test_prompt_builder_includes_grounding_and_safety_constraints(self) -> None:
+        content = backend_main.build_analysis_user_content(
+            {"auth_service": {"cpu": "96%"}},
+            incident_summary="Login failures are increasing.",
+            grounding_context="Runbook: avoid panic scaling.",
+        )
+
+        self.assertIn("Incident Summary", content)
+        self.assertIn("Grounding Evidence", content)
+        self.assertIn("manual review", content.lower())
+        self.assertIn("Return ONLY the JSON object", content)
+
+    def test_mcp_router_rejects_unknown_tool_names(self) -> None:
+        with self.assertRaisesRegex(ValueError, "unknown MCP tool"):
+            backend_main.MCP_ROUTER.call_tool("sre.missing.tool", {})
+
+
 @unittest.skipUnless(TestClient is not None and backend_main is not None, "fastapi runtime dependencies not installed")
 class BackendRuntimeTests(unittest.TestCase):
     def setUp(self) -> None:
